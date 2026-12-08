@@ -62,8 +62,35 @@ class BingWebmasterOutputTests(unittest.TestCase):
         self.assertIn(
             "summary: 2 rows, 7 crawled pages, 1 crawl error, "
             "2026-09-01T00:00:00Z to 2026-10-02T00:00:00Z; "
-            "latest in index: 5",
+            "latest: 3 crawled pages, 0 crawl errors, 5 in index",
             output.getvalue(),
+        )
+
+    def test_crawl_stats_prints_newest_rows_first(self):
+        rows = [
+            {
+                "Date": "/Date(1788220800000)/",
+                "CrawledPages": 4,
+                "CrawlErrors": 1,
+                "InIndex": 2,
+            },
+            {
+                "Date": "/Date(1790899200000)/",
+                "CrawledPages": 3,
+                "CrawlErrors": 0,
+                "InIndex": 5,
+            },
+        ]
+
+        with patch.object(bing_webmaster, "call", return_value={"d": rows}):
+            output = io.StringIO()
+            with redirect_stdout(output):
+                bing_webmaster._stats("GetCrawlStats")
+
+        report = output.getvalue()
+        self.assertLess(
+            report.index('"Date": "2026-10-02T00:00:00Z"'),
+            report.index('"Date": "2026-09-01T00:00:00Z"'),
         )
 
     def test_query_stats_prints_totals_across_every_returned_row(self):
@@ -370,6 +397,25 @@ class BingWebmasterOutputTests(unittest.TestCase):
         report = output.getvalue()
         self.assertIn("visible query lag: 0 days behind aggregate", report)
         self.assertIn("visible page lag: 7 days behind aggregate", report)
+
+    def test_main_exposes_crawl_issues_report(self):
+        rows = [
+            {
+                "Url": "https://mokhacaffe.com/missing",
+                "IssueType": "Http404",
+            }
+        ]
+
+        with (
+            patch.object(bing_webmaster, "call", return_value={"d": rows}) as call,
+            patch("sys.argv", ["bing_webmaster.py", "crawl-issues"]),
+        ):
+            output = io.StringIO()
+            with redirect_stdout(output):
+                bing_webmaster.main()
+
+        call.assert_called_once_with("GetCrawlIssues", {"siteUrl": bing_webmaster.SITE})
+        self.assertIn('"IssueType": "Http404"', output.getvalue())
 
     def test_url_info_prints_missing_date_sentinel_as_an_iso_date(self):
         payload = {

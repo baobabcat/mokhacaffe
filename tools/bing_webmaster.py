@@ -28,7 +28,7 @@ Usage:
   python3 tools/bing_webmaster.py submit [--sitemap] [URL ...]
   python3 tools/bing_webmaster.py urlinfo <URL>
   python3 tools/bing_webmaster.py search-summary
-  python3 tools/bing_webmaster.py crawl-stats|query-stats|page-stats|rank-traffic
+  python3 tools/bing_webmaster.py crawl-stats|crawl-issues|query-stats|page-stats|rank-traffic
 
 Exit codes: 0 success, 1 API/transport error, 2 usage/config error.
 """
@@ -212,10 +212,14 @@ def _crawl_stats_summary(rows):
     errors = sum(row["CrawlErrors"] for row in rows)
     page_label = "page" if crawled == 1 else "pages"
     error_label = "error" if errors == 1 else "errors"
+    latest_page_label = "page" if latest["CrawledPages"] == 1 else "pages"
+    latest_error_label = "error" if latest["CrawlErrors"] == 1 else "errors"
     return (
         f"summary: {len(rows)} rows, {crawled:g} crawled {page_label}, "
         f"{errors:g} crawl {error_label}, {date_range[0]} to {date_range[1]}; "
-        f"latest in index: {latest['InIndex']:g}"
+        f"latest: {latest['CrawledPages']:g} crawled {latest_page_label}, "
+        f"{latest['CrawlErrors']:g} crawl {latest_error_label}, "
+        f"{latest['InIndex']:g} in index"
     )
 
 
@@ -399,10 +403,19 @@ def _stats(method):
         )
         if summary:
             print(summary)
-        for row in d[:20]:
+        display_rows = (
+            sorted(
+                d,
+                key=lambda row: str(readable_dates(row.get("Date"))),
+                reverse=True,
+            )
+            if method == "GetCrawlStats"
+            else d
+        )
+        for row in display_rows[:20]:
             print(json.dumps(readable_dates(row)))
-        if len(d) > 20:
-            print(f"... {len(d) - 20} more")
+        if len(display_rows) > 20:
+            print(f"... {len(display_rows) - 20} more")
     else:
         print(json.dumps(readable_dates(d), indent=2))
 
@@ -424,6 +437,7 @@ def main():
     )
     for name, method in [
         ("crawl-stats", "GetCrawlStats"),
+        ("crawl-issues", "GetCrawlIssues"),
         ("query-stats", "GetQueryStats"),
         ("page-stats", "GetPageStats"),
         ("rank-traffic", "GetRankAndTrafficStats"),
